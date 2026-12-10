@@ -1,11 +1,17 @@
-import type { INodeExecutionData } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+import type { INode, IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
+import { MYSQL_NODE_TYPE, POSTGRES_NODE_TYPE } from 'n8n-workflow';
 
 import {
+	addExecutionHints,
 	compareItems,
 	flattenKeys,
 	fuzzyCompare,
+	getOwnValue,
 	getResolvables,
 	keysToLowercase,
+	removeTrailingSlash,
+	resolveExpressions,
 	shuffleArray,
 	sortItemKeysByPriorityList,
 	wrapData,
@@ -110,6 +116,38 @@ describe('Test keysToLowercase', () => {
 		expect(test4).toEqual(true);
 		expect(test5).toEqual(null);
 		expect(test6).toEqual(undefined);
+	});
+});
+
+describe('resolveExpressions', () => {
+	const evaluate = (values: Record<string, unknown>) => (resolvable: string) => values[resolvable];
+
+	it.each(['$&', '$$', "$'", '$`', "'^[0-9]+$'"])('should insert %s literally', (value) => {
+		expect(resolveExpressions('SELECT {{ $json.v }}', evaluate({ '{{ $json.v }}': value }))).toBe(
+			`SELECT ${value}`,
+		);
+	});
+
+	it('should not substitute an expression inside an already resolved value', () => {
+		const values = { '{{ $json.a }}': '{{ $json.b }}', '{{ $json.b }}': 'b' };
+
+		expect(resolveExpressions('{{ $json.a }} {{ $json.b }}', evaluate(values))).toBe(
+			'{{ $json.b }} b',
+		);
+	});
+
+	it('should resolve repeated expressions', () => {
+		expect(
+			resolveExpressions('{{ $json.a }}-{{ $json.a }}', evaluate({ '{{ $json.a }}': 1 })),
+		).toBe('1-1');
+	});
+
+	it('should keep String.replace semantics in legacy mode', () => {
+		const values = { '{{ $json.a }}': '{{ $json.b }}$$', '{{ $json.b }}': 'b' };
+
+		expect(
+			resolveExpressions('{{ $json.a }} {{ $json.b }}', evaluate(values), { legacy: true }),
+		).toBe('b$ {{ $json.b }}');
 	});
 });
 
@@ -311,4 +349,192 @@ describe('sortItemKeysByPriorityList', () => {
 
 		expect(Object.keys(result[0].json)).toEqual(['a', 'b', 'd']);
 	});
+});
+
+describe('removeTrailingSlash', () => {
+	it('removes trailing slash', () => {
+		expect(removeTrailingSlash('https://example.com/')).toBe('https://example.com');
+	});
+
+	it('does not change a URL without trailing slash', () => {
+		expect(removeTrailingSlash('https://example.com')).toBe('https://example.com');
+	});
+});
+
+describe('addExecutionHints', () => {
+	const executeQueryOperationContext = {
+		getNodeParameter: (parameterName: string) => {
+			if (parameterName === 'options.queryBatching') {
+				return 'single';
+			}
+			if (parameterName === 'query') {
+				return 'INSERT INTO my_test_table VALUES (`{{ $json.name }}`)';
+			}
+		},
+		addExecutionHints: vi.fn(),
+	} as unknown as IExecuteFunctions;
+
+	const insertHint = {
+		message:
+			"Inserts were batched for performance. If you need to preserve item matching, consider changing 'Query batching' to 'Independent' in the options.",
+		location: 'outputPane',
+	};
+
+	const selectHint = {
+		location: 'outputPane',
+		message:
+			"This node ran 2 times, once for each input item. To run for the first item only, enable 'execute once' in the node settings",
+	};
+
+	it('should add batching insert hint to Postgres executeQuery operation', () => {
+		addExecutionHints(
+			executeQueryOperationContext,
+			mock<INode>({
+				type: POSTGRES_NODE_TYPE,
+			}),
+			[{ json: {} }, { json: {} }],
+			'executeQuery',
+			false,
+		);
+		expect(executeQueryOperationContext.addExecutionHints).toHaveBeenCalledWith(insertHint);
+	});
+
+	it('should add batching insert hint to MySql executeQuery operation', () => {
+		addExecutionHints(
+			executeQueryOperationContext,
+			mock<INode>({
+				type: MYSQL_NODE_TYPE,
+			}),
+			[{ json: {} }, { json: {} }],
+			'executeQuery',
+			false,
+		);
+		expect(executeQueryOperationContext.addExecutionHints).toHaveBeenCalledWith(insertHint);
+	});
+
+	it('should add run per item hint to Postgres select operation ', () => {
+		const context = {
+			addExecutionHints: vi.fn(),
+		} as unknown as IExecuteFunctions;
+
+		addExecutionHints(
+			context,
+			mock<INode>({
+				type: POSTGRES_NODE_TYPE,
+			}),
+			[{ json: {} }, { json: {} }],
+			'select',
+			false,
+		);
+		expect(context.addExecutionHints).toHaveBeenCalledWith(selectHint);
+	});
+
+	it('should add run per item hint to MySQL select operation', () => {
+		const context = {
+			addExecutionHints: vi.fn(),
+		} as unknown as IExecuteFunctions;
+
+		addExecutionHints(
+			context,
+			mock<INode>({
+				type: MYSQL_NODE_TYPE,
+			}),
+			[{ json: {} }, { json: {} }],
+			'select',
+			false,
+		);
+		expect(context.addExecutionHints).toHaveBeenCalledWith(selectHint);
+	});
+
+	// These operations also send one query for each input item, but only Postgres has them
+	it.each(['listSchemas', 'listTables'])(
+		'should add run per item hint to Postgres %s operation',
+		(operation) => {
+			const context = {
+				addExecutionHints: vi.fn(),
+			} as unknown as IExecuteFunctions;
+
+			addExecutionHints(
+				context,
+				mock<INode>({
+					type: POSTGRES_NODE_TYPE,
+				}),
+				[{ json: {} }, { json: {} }],
+				operation,
+				false,
+			);
+			expect(context.addExecutionHints).toHaveBeenCalledWith(selectHint);
+		},
+	);
+
+	it.each(['listSchemas', 'listTables'])(
+		'should add no hint to MySQL %s operation',
+		(operation) => {
+			const context = {
+				addExecutionHints: vi.fn(),
+			} as unknown as IExecuteFunctions;
+
+			addExecutionHints(
+				context,
+				mock<INode>({
+					type: MYSQL_NODE_TYPE,
+				}),
+				[{ json: {} }, { json: {} }],
+				operation,
+				false,
+			);
+			expect(context.addExecutionHints).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(['listSchemas', 'listTables'])(
+		'should add no hint to Postgres %s operation when execute once is on',
+		(operation) => {
+			const context = {
+				addExecutionHints: vi.fn(),
+			} as unknown as IExecuteFunctions;
+
+			addExecutionHints(
+				context,
+				mock<INode>({
+					type: POSTGRES_NODE_TYPE,
+				}),
+				[{ json: {} }, { json: {} }],
+				operation,
+				true,
+			);
+			expect(context.addExecutionHints).not.toHaveBeenCalled();
+		},
+	);
+});
+
+describe('getOwnValue', () => {
+	const data = { a: { b: [1, { c: 'x' }] }, 'a.b': 'flat', empty: null };
+
+	it('should return own values for dot paths', () => {
+		expect(getOwnValue(data, 'a.b[1].c')).toBe('x');
+		expect(getOwnValue(data, 'empty')).toBeNull();
+	});
+
+	it('should return own values for single keys when dot notation is disabled', () => {
+		expect(getOwnValue(data, 'a.b', true)).toBe('flat');
+		expect(getOwnValue(data, 'empty', true)).toBeNull();
+	});
+
+	it.each([
+		'constructor',
+		'constructor.prototype',
+		'a.toString',
+		'a.b.length.toFixed',
+		'__proto__',
+	])('should return undefined for inherited members with dot notation (%s)', (path) => {
+		expect(getOwnValue(data, path)).toBeUndefined();
+	});
+
+	it.each(['constructor', 'toString', '__proto__'])(
+		'should return undefined for inherited members when dot notation is disabled (%s)',
+		(key) => {
+			expect(getOwnValue(data, key, true)).toBeUndefined();
+		},
+	);
 });

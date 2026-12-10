@@ -1,10 +1,7 @@
-/**
- * @jest-environment jsdom
- */
-
-import { numberExtensions } from '@/extensions/number-extensions';
+// @vitest-environment jsdom
 
 import { evaluate } from './helpers';
+import { numberExtensions } from '../../src/extensions/number-extensions';
 
 describe('Data Transformation Functions', () => {
 	describe('Number Data Transformation Functions', () => {
@@ -12,6 +9,14 @@ describe('Data Transformation Functions', () => {
 			expect(evaluate('={{ Number(100).format() }}')).toEqual(
 				numberExtensions.functions.format(100, []),
 			);
+		});
+
+		test.each([
+			"(1234.5).format('en-US', { style: 'currency' })",
+			"(1234.5).format('en-US', { minimumFractionDigits: 101 })",
+			"(1234.5).format('')",
+		])('.format() should give no value for invalid options in %s', (expression) => {
+			expect(evaluate(`={{ ${expression} }}`)).toBeUndefined();
 		});
 
 		test('.ceil() should work on a number', () => {

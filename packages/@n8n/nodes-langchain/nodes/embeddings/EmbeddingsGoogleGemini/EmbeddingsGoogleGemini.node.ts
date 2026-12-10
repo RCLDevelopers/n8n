@@ -1,4 +1,3 @@
-/* eslint-disable n8n-nodes-base/node-dirname-against-convention */
 import { GoogleGenerativeAIEmbeddings } from '@langchain/google-genai';
 import {
 	NodeConnectionTypes,
@@ -8,8 +7,9 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
-import { logWrapper } from '@utils/logWrapper';
-import { getConnectionHintNoticeField } from '@utils/sharedFields';
+import { logWrapper, getConnectionHintNoticeField, proxyFetch } from '@n8n/ai-utilities';
+
+import { getRequiredApiKey } from '@utils/helpers';
 
 export class EmbeddingsGoogleGemini implements INodeType {
 	description: INodeTypeDescription = {
@@ -45,9 +45,9 @@ export class EmbeddingsGoogleGemini implements INodeType {
 				],
 			},
 		},
-		// eslint-disable-next-line n8n-nodes-base/node-class-description-inputs-wrong-regular-node
+
 		inputs: [],
-		// eslint-disable-next-line n8n-nodes-base/node-class-description-outputs-wrong
+
 		outputs: [NodeConnectionTypes.AiEmbedding],
 		outputNames: ['Embeddings'],
 		properties: [
@@ -111,7 +111,7 @@ export class EmbeddingsGoogleGemini implements INodeType {
 						property: 'model',
 					},
 				},
-				default: 'textembedding-gecko-multilingual@latest',
+				default: 'models/gemini-embedding-001',
 			},
 		],
 	};
@@ -121,12 +121,18 @@ export class EmbeddingsGoogleGemini implements INodeType {
 		const modelName = this.getNodeParameter(
 			'modelName',
 			itemIndex,
-			'textembedding-gecko-multilingual@latest',
+			'models/gemini-embedding-001',
 		) as string;
 		const credentials = await this.getCredentials('googlePalmApi');
+		const egressFilter = this.helpers.getSecureEgressFilter();
 		const embeddings = new GoogleGenerativeAIEmbeddings({
-			apiKey: credentials.apiKey as string,
-			modelName,
+			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
+			baseUrl: credentials.host as string,
+			fetch: async (input: RequestInfo | URL, init?: RequestInit) =>
+				await proxyFetch({ input, init, egressFilter }),
+			model: modelName,
+			// LangChain defaults to 6 retries, so a failing connection surfaced only after minutes
+			maxRetries: 2,
 		});
 
 		return {

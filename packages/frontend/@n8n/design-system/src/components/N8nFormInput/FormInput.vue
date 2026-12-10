@@ -1,6 +1,5 @@
 <script lang="ts" setup>
-import { ElSwitch } from 'element-plus';
-import { computed, reactive, onMounted, ref, watch, useSlots } from 'vue';
+import { computed, reactive, onMounted, ref, watch } from 'vue';
 
 import { getValidationError, VALIDATORS } from './validators';
 import { t } from '../../locale';
@@ -13,14 +12,15 @@ import type {
 	InputTypePropType,
 	SwitchModelValuePropType,
 	CheckboxModelValuePropType,
-	CheckboxLabelSizePropType,
 	InputAutocompletePropType,
 } from '../../types';
-import N8nCheckbox from '../N8nCheckbox';
+import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
 import N8nInput from '../N8nInput';
 import N8nInputLabel from '../N8nInputLabel';
+import N8nLink from '../N8nLink';
 import N8nOption from '../N8nOption';
 import N8nSelect from '../N8nSelect';
+import N8nSwitch from '../N8nSwitch';
 
 export interface Props {
 	modelValue: Validatable;
@@ -45,9 +45,7 @@ export interface Props {
 	labelSize?: 'small' | 'medium' | 'large';
 	disabled?: boolean;
 	activeLabel?: string;
-	activeColor?: string;
 	inactiveLabel?: string;
-	inactiveColor?: string;
 	teleported?: boolean;
 	tagSize?: 'small' | 'medium' | 'large';
 	autosize?: boolean | { minRows: number; maxRows: number };
@@ -76,8 +74,6 @@ const state = reactive({
 	hasBlurred: false,
 	isTyping: false,
 });
-
-const slots = useSlots();
 
 const inputRef = ref<HTMLTextAreaElement | null>(null);
 
@@ -136,27 +132,30 @@ function onFocus() {
 	emit('focus');
 }
 
-function onEnter(event: Event) {
+function onEnter(event: KeyboardEvent) {
+	if (event.isComposing || event.keyCode === 229) return;
 	event.stopPropagation();
 	event.preventDefault();
 	emit('enter');
 }
 
-const validationError = computed<string | null>(() => {
+const validationError = computed<{ message: string } | null>(() => {
 	const error = getInputValidationError();
 
 	if (error) {
 		if ('messageKey' in error) {
-			return t(error.messageKey, error.options);
-		} else if ('message' in error) {
-			return error.message;
+			return {
+				message: t(error.messageKey, error.options),
+			};
+		} else {
+			return {
+				message: error.message,
+			};
 		}
 	}
 
 	return null;
 });
-
-const hasDefaultSlot = computed(() => !!slots.default);
 
 const showErrors = computed(
 	() =>
@@ -170,10 +169,7 @@ onMounted(() => {
 	if (props.focusInitially && inputRef.value) inputRef.value.focus();
 });
 
-watch(
-	() => validationError.value,
-	(error) => emit('validate', !error),
-);
+watch(validationError, (error) => emit('validate', !error));
 
 defineExpose({ inputRef });
 </script>
@@ -184,7 +180,6 @@ defineExpose({ inputRef });
 		ref="inputRef"
 		:label="label"
 		:disabled="disabled"
-		:label-size="labelSize as CheckboxLabelSizePropType"
 		:model-value="modelValue as CheckboxModelValuePropType"
 		@update:model-value="onUpdateModelValue"
 		@focus="onFocus"
@@ -197,15 +192,14 @@ defineExpose({ inputRef });
 		:required="required && showRequiredAsterisk"
 		:size="labelSize"
 	>
-		<template #content>
-			{{ tooltipText }}
-		</template>
-		<ElSwitch
+		<N8nSwitch
+			:id="name"
+			size="large"
+			:aria-label="label"
+			:disabled="disabled"
 			:model-value="modelValue as SwitchModelValuePropType"
-			:active-color="activeColor"
-			:inactive-color="inactiveColor"
 			@update:model-value="onUpdateModelValue"
-		></ElSwitch>
+		/>
 	</N8nInputLabel>
 	<N8nInputLabel
 		v-else
@@ -215,10 +209,11 @@ defineExpose({ inputRef });
 		:required="required && showRequiredAsterisk"
 		:size="labelSize"
 	>
-		<div :class="showErrors ? $style.errorInput : ''" @keydown.stop @keydown.enter="onEnter">
-			<slot v-if="hasDefaultSlot" />
+		<div :class="showErrors ? $style.errorInput : ''" @keydown.stop @keydown.enter.exact="onEnter">
+			<slot v-if="$slots.default" />
 			<N8nSelect
 				v-else-if="type === 'select' || type === 'multi-select'"
+				:id="name"
 				ref="inputRef"
 				:class="{ [$style.multiSelectSmallTags]: tagSize === 'small' }"
 				:model-value="modelValue"
@@ -243,6 +238,7 @@ defineExpose({ inputRef });
 			</N8nSelect>
 			<N8nInput
 				v-else
+				:id="name"
 				ref="inputRef"
 				:name="name"
 				:type="type as InputTypePropType"
@@ -259,8 +255,8 @@ defineExpose({ inputRef });
 			/>
 		</div>
 		<div v-if="showErrors" :class="$style.errors">
-			<span v-text="validationError" />
-			<n8n-link
+			<span v-text="validationError?.message" />
+			<N8nLink
 				v-if="documentationUrl && documentationText"
 				:to="documentationUrl"
 				:new-window="true"
@@ -268,7 +264,7 @@ defineExpose({ inputRef });
 				theme="danger"
 			>
 				{{ documentationText }}
-			</n8n-link>
+			</N8nLink>
 		</div>
 		<div v-else-if="infoText" :class="$style.infoText">
 			<span size="small" v-text="infoText" />
@@ -278,19 +274,19 @@ defineExpose({ inputRef });
 
 <style lang="scss" module>
 .infoText {
-	margin-top: var(--spacing-2xs);
-	font-size: var(--font-size-2xs);
-	font-weight: var(--font-weight-regular);
-	color: var(--color-text-base);
+	margin-top: var(--spacing--2xs);
+	font-size: var(--font-size--2xs);
+	font-weight: var(--font-weight--regular);
+	color: var(--color--text);
 }
 
 .errors {
 	composes: infoText;
-	color: var(--color-danger);
+	color: var(--color--danger);
 }
 
 .errorInput {
-	--input-border-color: var(--color-danger);
+	--input--border-color: var(--color--danger);
 }
 
 .multiSelectSmallTags {

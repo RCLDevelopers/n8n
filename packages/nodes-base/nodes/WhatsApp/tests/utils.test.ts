@@ -1,4 +1,5 @@
-import type { IHttpRequestOptions } from 'n8n-workflow';
+import type { IHttpRequestOptions, WithRequestTarget } from 'n8n-workflow';
+import { requestPath } from 'n8n-workflow';
 
 import type { SendAndWaitConfig } from '../../../utils/sendAndWait/utils';
 import { createMessage, WHATSAPP_BASE_URL } from '../GenericFunctions';
@@ -28,10 +29,19 @@ describe('createMessage', () => {
 	const mockSendAndWaitConfig: SendAndWaitConfig = {
 		title: '',
 		message: 'Please approve an option:',
-		url: 'https://example.com/approve',
 		options: [
-			{ label: 'Yes', value: 'yes', style: 'primary' },
-			{ label: 'No', value: 'no', style: 'secondary' },
+			{
+				label: 'Yes',
+				style: 'primary',
+				url: 'http://localhost/waiting-webhook/nodeID?approved=true&signature=abc',
+				approved: true,
+			},
+			{
+				label: 'No',
+				style: 'secondary',
+				url: 'http://localhost/waiting-webhook/nodeID?approved=false&signature=abc',
+				approved: false,
+			},
 		],
 	};
 
@@ -39,7 +49,7 @@ describe('createMessage', () => {
 	const recipientPhone = '990001112222';
 
 	it('should return a valid HTTP request object', () => {
-		const request: IHttpRequestOptions = createMessage(
+		const request: WithRequestTarget<IHttpRequestOptions> = createMessage(
 			mockSendAndWaitConfig,
 			phoneID,
 			recipientPhone,
@@ -49,14 +59,14 @@ describe('createMessage', () => {
 		expect(request).toEqual({
 			baseURL: WHATSAPP_BASE_URL,
 			method: 'POST',
-			url: `${phoneID}/messages`,
+			url: requestPath`${phoneID}/messages`,
 			body: {
 				messaging_product: 'whatsapp',
 				text: {
 					body:
 						'Please approve an option:\n\n' +
-						'*Yes:*\n_https://example.com/approve?approved=yes_\n\n' +
-						'*No:*\n_https://example.com/approve?approved=no_\n\n',
+						'*Yes:*\n_http://localhost/waiting-webhook/nodeID?approved=true&signature=abc_\n\n' +
+						'*No:*\n_http://localhost/waiting-webhook/nodeID?approved=false&signature=abc_\n\n',
 				},
 				type: 'text',
 				to: recipientPhone,
@@ -64,21 +74,32 @@ describe('createMessage', () => {
 		});
 	});
 
+	it('should encode the phone number ID so that it cannot change the host', () => {
+		const request = createMessage(
+			mockSendAndWaitConfig,
+			'https://attack.example/x',
+			recipientPhone,
+			'',
+		);
+
+		expect(request.url.toString()).toBe('https%3A%2F%2Fattack.example%2Fx/messages');
+	});
+
 	it('should handle a single option correctly', () => {
 		const singleOptionConfig: SendAndWaitConfig = {
 			title: '',
 			message: 'Choose an option:',
-			url: 'https://example.com/approve',
 			options: [
 				{
 					label: 'Confirm',
-					value: 'confirm',
 					style: '',
+					url: 'http://localhost/waiting-webhook/nodeID?approved=true&signature=abc',
+					approved: true,
 				},
 			],
 		};
 
-		const request: IHttpRequestOptions = createMessage(
+		const request: WithRequestTarget<IHttpRequestOptions> = createMessage(
 			singleOptionConfig,
 			phoneID,
 			recipientPhone,
@@ -88,11 +109,11 @@ describe('createMessage', () => {
 		expect(request).toEqual({
 			baseURL: WHATSAPP_BASE_URL,
 			method: 'POST',
-			url: `${phoneID}/messages`,
+			url: requestPath`${phoneID}/messages`,
 			body: {
 				messaging_product: 'whatsapp',
 				text: {
-					body: 'Choose an option:\n\n*Confirm:*\n_https://example.com/approve?approved=confirm_\n\n',
+					body: 'Choose an option:\n\n*Confirm:*\n_http://localhost/waiting-webhook/nodeID?approved=true&signature=abc_\n\n',
 				},
 				type: 'text',
 				to: recipientPhone,

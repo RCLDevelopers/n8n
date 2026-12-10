@@ -1,4 +1,4 @@
-import { mock } from 'jest-mock-extended';
+import { mock } from 'vitest-mock-extended';
 
 import {
 	NodeConnectionTypes,
@@ -8,8 +8,8 @@ import {
 	type INodeTypes,
 	type IVersionedNodeType,
 	type LoadedClass,
-} from '@/interfaces';
-import * as NodeHelpers from '@/node-helpers';
+} from '../src/interfaces';
+import * as NodeHelpers from '../src/node-helpers';
 
 const stickyNode: LoadedClass<INodeType> = {
 	type: {
@@ -20,7 +20,7 @@ const stickyNode: LoadedClass<INodeType> = {
 			group: ['input'],
 			version: 1,
 			description: 'Make your workflow easier to understand',
-			defaults: { name: 'Sticky Note', color: '#FFD233' },
+			defaults: { name: 'Sticky Note' },
 			inputs: [],
 			outputs: [],
 			properties: [
@@ -30,7 +30,7 @@ const stickyNode: LoadedClass<INodeType> = {
 					type: 'string',
 					required: true,
 					default:
-						"## I'm a note \n**Double click** to edit me. [Guide](https://docs.n8n.io/workflows/sticky-notes/)",
+						"## I'm a note \n**Double click** to edit me. [Guide](https://docs.n8n.io/workflows/components/sticky-notes/)",
 				},
 				{ displayName: 'Height', name: 'height', type: 'number', required: true, default: 160 },
 				{ displayName: 'Width', name: 'width', type: 'number', required: true, default: 240 },
@@ -551,7 +551,6 @@ const setNode: LoadedClass<INodeType> = {
 			description: 'Sets a value',
 			defaults: {
 				name: 'Set',
-				color: '#0000FF',
 			},
 			inputs: [NodeConnectionTypes.Main],
 			outputs: [NodeConnectionTypes.Main],
@@ -573,6 +572,326 @@ const setNode: LoadedClass<INodeType> = {
 	},
 };
 
+const codeNode: LoadedClass<INodeType> = {
+	sourcePath: '',
+	type: {
+		description: {
+			displayName: 'Code',
+			name: 'code',
+			group: ['input'],
+			version: 1,
+			description: 'Code node',
+			defaults: {
+				name: 'Code',
+			},
+			inputs: [NodeConnectionTypes.Main],
+			outputs: [NodeConnectionTypes.Main],
+			properties: [
+				{
+					displayName: 'Code',
+					name: 'jsCode',
+					type: 'string',
+					default: '// placeholder',
+				},
+			],
+		},
+	},
+};
+
+const htmlNode: LoadedClass<INodeType> = {
+	sourcePath: '',
+	type: {
+		description: {
+			displayName: 'HTML',
+			name: 'html',
+			group: ['input'],
+			version: 1,
+			description: 'HTML node',
+			defaults: {
+				name: 'HTML',
+			},
+			inputs: [NodeConnectionTypes.Main],
+			outputs: [NodeConnectionTypes.Main],
+			properties: [
+				{
+					displayName: 'HTML',
+					name: 'html',
+					type: 'string',
+					default: '// placeholder',
+				},
+			],
+		},
+	},
+};
+
+const formNode: LoadedClass<INodeType> = {
+	sourcePath: '',
+	type: {
+		description: {
+			displayName: 'Form',
+			name: 'form',
+			group: ['input'],
+			version: 1,
+			description: 'Form node',
+			defaults: {
+				name: 'Form',
+			},
+			inputs: [NodeConnectionTypes.Main],
+			outputs: [NodeConnectionTypes.Main],
+			properties: [
+				{
+					displayName: 'Form Elements',
+					name: 'formFields',
+					placeholder: 'Add Form Element',
+					type: 'fixedCollection',
+					default: {},
+					typeOptions: {
+						multipleValues: true,
+						sortable: true,
+					},
+					options: [
+						{
+							displayName: 'Values',
+							name: 'values',
+							values: [
+								{
+									displayName: 'Field Name',
+									name: 'fieldLabel',
+									type: 'string',
+									default: '',
+									placeholder: 'e.g. What is your name?',
+									description: 'Label that appears above the input field',
+									required: true,
+									displayOptions: {
+										hide: {
+											fieldType: ['hiddenField', 'html'],
+										},
+									},
+								},
+								{
+									displayName: 'Element Type',
+									name: 'fieldType',
+									type: 'options',
+									default: 'text',
+									description: 'The type of field to add to the form',
+									options: [
+										{
+											name: 'Custom HTML',
+											value: 'html',
+										},
+										{
+											name: 'Date',
+											value: 'date',
+										},
+										{
+											name: 'Dropdown List',
+											value: 'dropdown',
+										},
+										{
+											name: 'Email',
+											value: 'email',
+										},
+										{
+											name: 'File',
+											value: 'file',
+										},
+										{
+											name: 'Hidden Field',
+											value: 'hiddenField',
+										},
+										{
+											name: 'Number',
+											value: 'number',
+										},
+										{
+											name: 'Password',
+											value: 'password',
+										},
+										{
+											name: 'Text',
+											value: 'text',
+										},
+										{
+											name: 'Textarea',
+											value: 'textarea',
+										},
+									],
+									required: true,
+								},
+								{
+									displayName: 'Element Name',
+									name: 'elementName',
+									type: 'string',
+									default: '',
+									placeholder: 'e.g. content-section',
+									description: 'Optional field. It can be used to include the html in the output.',
+									displayOptions: {
+										show: {
+											fieldType: ['html'],
+										},
+									},
+								},
+								{
+									displayName: 'Placeholder',
+									name: 'placeholder',
+									description: 'Sample text to display inside the field',
+									type: 'string',
+									default: '',
+									displayOptions: {
+										hide: {
+											fieldType: ['dropdown', 'date', 'file', 'html', 'hiddenField'],
+										},
+									},
+								},
+								{
+									displayName: 'Field Name',
+									name: 'fieldName',
+									description:
+										'The name of the field, used in input attributes and referenced by the workflow',
+									type: 'string',
+									default: '',
+									displayOptions: {
+										show: {
+											fieldType: ['hiddenField'],
+										},
+									},
+								},
+								{
+									displayName: 'Field Value',
+									name: 'fieldValue',
+									description:
+										'Input value can be set here or will be passed as a query parameter via Field Name if no value is set',
+									type: 'string',
+									default: '',
+									displayOptions: {
+										show: {
+											fieldType: ['hiddenField'],
+										},
+									},
+								},
+								{
+									displayName: 'Field Options',
+									name: 'fieldOptions',
+									placeholder: 'Add Field Option',
+									description: 'List of options that can be selected from the dropdown',
+									type: 'fixedCollection',
+									default: { values: [{ option: '' }] },
+									required: true,
+									displayOptions: {
+										show: {
+											fieldType: ['dropdown'],
+										},
+									},
+									typeOptions: {
+										multipleValues: true,
+										sortable: true,
+									},
+									options: [
+										{
+											displayName: 'Values',
+											name: 'values',
+											values: [
+												{
+													displayName: 'Option',
+													name: 'option',
+													type: 'string',
+													default: '',
+												},
+											],
+										},
+									],
+								},
+								{
+									displayName: 'Multiple Choice',
+									name: 'multiselect',
+									type: 'boolean',
+									default: false,
+									description:
+										'Whether to allow the user to select multiple options from the dropdown list',
+									displayOptions: {
+										show: {
+											fieldType: ['dropdown'],
+										},
+									},
+								},
+								{
+									displayName: 'HTML',
+									name: 'html',
+									typeOptions: {
+										editor: 'htmlEditor',
+									},
+									type: 'string',
+									noDataExpression: true,
+									default: '<!-- Your custom HTML here --->',
+									description: 'HTML elements to display on the form page',
+									hint: 'Does not accept <code>&lt;script&gt;</code>, <code>&lt;style&gt;</code> or <code>&lt;input&gt;</code> tags',
+									displayOptions: {
+										show: {
+											fieldType: ['html'],
+										},
+									},
+								},
+								{
+									displayName: 'Multiple Files',
+									name: 'multipleFiles',
+									type: 'boolean',
+									default: true,
+									description:
+										'Whether to allow the user to select multiple files from the file input or just one',
+									displayOptions: {
+										show: {
+											fieldType: ['file'],
+										},
+									},
+								},
+								{
+									displayName: 'Accepted File Types',
+									name: 'acceptFileTypes',
+									type: 'string',
+									default: '',
+									description: 'Comma-separated list of allowed file extensions',
+									hint: 'Leave empty to allow all file types',
+									placeholder: 'e.g. .jpg, .png',
+									displayOptions: {
+										show: {
+											fieldType: ['file'],
+										},
+									},
+								},
+								{
+									displayName:
+										"The displayed date is formatted based on the locale of the user's browser",
+									name: 'formatDate',
+									type: 'notice',
+									default: '',
+									displayOptions: {
+										show: {
+											fieldType: ['date'],
+										},
+									},
+								},
+								{
+									displayName: 'Required Field',
+									name: 'requiredField',
+									type: 'boolean',
+									default: false,
+									description:
+										'Whether to require the user to enter a value for this field before submitting the form',
+									displayOptions: {
+										hide: {
+											fieldType: ['html', 'hiddenField'],
+										},
+									},
+								},
+							],
+						},
+					],
+				},
+			],
+		},
+	},
+};
+
 const manualTriggerNode: LoadedClass<INodeType> = {
 	sourcePath: '',
 	type: {
@@ -587,7 +906,6 @@ const manualTriggerNode: LoadedClass<INodeType> = {
 			maxNodes: 1,
 			defaults: {
 				name: 'When clicking ‘Execute workflow’',
-				color: '#909298',
 			},
 			inputs: [],
 			outputs: [NodeConnectionTypes.Main],
@@ -615,7 +933,7 @@ const executeWorkflowNode: LoadedClass<INodeType> = {
 			version: [1, 1.1, 1.2],
 			subtitle: '={{"Workflow: " + $parameter["workflowId"]}}',
 			description: 'Execute another workflow',
-			defaults: { name: 'Execute Workflow', color: '#ff6d5a' },
+			defaults: { name: 'Execute Workflow' },
 			inputs: [],
 			outputs: [],
 			properties: [
@@ -841,7 +1159,6 @@ const aiAgentNode: LoadedClass<INodeType> = {
 			description: 'Generates an action plan and executes it. Can use external tools.',
 			defaults: {
 				name: 'AI Agent',
-				color: '#404040',
 			},
 			inputs: [
 				NodeConnectionTypes.Main,
@@ -1005,6 +1322,9 @@ export class NodeTypes implements INodeTypes {
 	nodeTypes: INodeTypeData = {
 		'n8n-nodes-base.stickyNote': stickyNode,
 		'n8n-nodes-base.set': setNode,
+		'n8n-nodes-base.code': codeNode,
+		'n8n-nodes-base.html': htmlNode,
+		'n8n-nodes-base.form': formNode,
 		'test.googleSheets': googleSheetsNode,
 		'test.set': setNode,
 		'n8n-nodes-base.executeWorkflow': executeWorkflowNode,
@@ -1019,7 +1339,6 @@ export class NodeTypes implements INodeTypes {
 					description: 'Sets multiple values',
 					defaults: {
 						name: 'Set Multi',
-						color: '#0000FF',
 					},
 					inputs: [NodeConnectionTypes.Main],
 					outputs: [NodeConnectionTypes.Main],
@@ -1078,6 +1397,7 @@ export class NodeTypes implements INodeTypes {
 			description: {
 				properties: [],
 				name: nodeType,
+				communityNodePackageVersion: undefined,
 			},
 		});
 	}

@@ -3,6 +3,7 @@ import type {
 	INodeListSearchItems,
 	INodeListSearchResult,
 } from 'n8n-workflow';
+import { requestPath } from 'n8n-workflow';
 
 import { githubApiRequest } from './GenericFunctions';
 
@@ -30,20 +31,30 @@ type RefItem = {
 	ref: string;
 };
 
-export async function getUsers(
+async function searchAccounts(
 	this: ILoadOptionsFunctions,
-	filter?: string,
+	query: string | undefined,
 	paginationToken?: string,
 ): Promise<INodeListSearchResult> {
 	const page = paginationToken ? +paginationToken : 1;
 	const per_page = 100;
-	const responseData: UserSearchResponse = await githubApiRequest.call(
-		this,
-		'GET',
-		'/search/users',
-		{},
-		{ q: filter, page, per_page },
-	);
+
+	let responseData: UserSearchResponse = {
+		items: [],
+		total_count: 0,
+	};
+
+	try {
+		responseData = await githubApiRequest.call(
+			this,
+			'GET',
+			requestPath`/search/users`,
+			{},
+			{ q: query, page, per_page },
+		);
+	} catch {
+		// will fail if the owner does not have any users
+	}
 
 	const results: INodeListSearchItems[] = responseData.items.map((item: UserSearchItem) => ({
 		name: item.login,
@@ -51,8 +62,26 @@ export async function getUsers(
 		url: item.html_url,
 	}));
 
-	const nextPaginationToken = page * per_page < responseData.total_count ? page + 1 : undefined;
+	const nextPaginationToken =
+		page * per_page < responseData.total_count ? String(page + 1) : undefined;
 	return { results, paginationToken: nextPaginationToken };
+}
+
+export async function getUsers(
+	this: ILoadOptionsFunctions,
+	filter?: string,
+	paginationToken?: string,
+): Promise<INodeListSearchResult> {
+	return await searchAccounts.call(this, filter, paginationToken);
+}
+
+/** Organizations only: user search also returns personal accounts, which have no organization webhooks. */
+export async function getOrganizations(
+	this: ILoadOptionsFunctions,
+	filter?: string,
+	paginationToken?: string,
+): Promise<INodeListSearchResult> {
+	return await searchAccounts.call(this, `${filter ?? ''} type:org`.trim(), paginationToken);
 }
 
 export async function getRepositories(
@@ -73,7 +102,7 @@ export async function getRepositories(
 		responseData = await githubApiRequest.call(
 			this,
 			'GET',
-			'/search/repositories',
+			requestPath`/search/repositories`,
 			{},
 			{ q, page, per_page },
 		);
@@ -87,7 +116,8 @@ export async function getRepositories(
 		url: item.html_url,
 	}));
 
-	const nextPaginationToken = page * per_page < responseData.total_count ? page + 1 : undefined;
+	const nextPaginationToken =
+		page * per_page < responseData.total_count ? String(page + 1) : undefined;
 	return { results, paginationToken: nextPaginationToken };
 }
 
@@ -99,7 +129,7 @@ export async function getWorkflows(
 	const repository = this.getCurrentNodeParameter('repository', { extractValue: true });
 	const page = paginationToken ? +paginationToken : 1;
 	const per_page = 100;
-	const endpoint = `/repos/${owner}/${repository}/actions/workflows`;
+	const endpoint = requestPath`/repos/${owner}/${repository}/actions/workflows`;
 	let responseData: { workflows: Array<{ id: string; name: string }>; total_count: number } = {
 		workflows: [],
 		total_count: 0,
@@ -116,7 +146,8 @@ export async function getWorkflows(
 		value: workflow.id,
 	}));
 
-	const nextPaginationToken = page * per_page < responseData.total_count ? page + 1 : undefined;
+	const nextPaginationToken =
+		page * per_page < responseData.total_count ? String(page + 1) : undefined;
 	return { results, paginationToken: nextPaginationToken };
 }
 
@@ -133,7 +164,7 @@ export async function getRefs(
 	const responseData: RefItem[] = await githubApiRequest.call(
 		this,
 		'GET',
-		`/repos/${owner}/${repository}/git/refs`,
+		requestPath`/repos/${owner}/${repository}/git/refs`,
 		{},
 		{ page, per_page },
 	);
@@ -167,6 +198,6 @@ export async function getRefs(
 		);
 		return { results: filteredRefs };
 	}
-	const nextPaginationToken = responseData.length === per_page ? page + 1 : undefined;
+	const nextPaginationToken = responseData.length === per_page ? String(page + 1) : undefined;
 	return { results: refs, paginationToken: nextPaginationToken };
 }

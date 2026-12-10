@@ -4,6 +4,7 @@ import type {
 	INodeExecutionData,
 	INodeProperties,
 } from 'n8n-workflow';
+import { requestPath } from 'n8n-workflow';
 
 import { constructInteractionRequest } from './helpers';
 import {
@@ -59,7 +60,7 @@ export const description: INodeProperties[] = [
 		},
 	},
 	{
-		displayName: 'Scroll To Page Edges',
+		displayName: 'Scroll To Edge',
 		name: 'scrollToEdge',
 		type: 'fixedCollection',
 		default: {},
@@ -172,7 +173,6 @@ export const description: INodeProperties[] = [
 			show: {
 				resource: ['interaction'],
 				operation: ['scroll'],
-				scrollingMode: ['automatic'],
 			},
 		},
 	},
@@ -206,7 +206,8 @@ export async function execute(
 		...(!isAutomatic ? { scrollBy } : {}),
 		// when scrollingMode is 'Automatic'
 		...(isAutomatic ? { scrollToElement } : {}),
-		...(isAutomatic ? { scrollWithin } : {}),
+		// when scrollWithin is defined
+		...(scrollWithin ? { scrollWithin } : {}),
 	};
 
 	const fullRequest = constructInteractionRequest.call(this, index, request);
@@ -214,7 +215,7 @@ export async function execute(
 	const response = await apiRequest.call(
 		this,
 		'POST',
-		`/sessions/${sessionId}/windows/${windowId}/scroll`,
+		requestPath`/sessions/${sessionId}/windows/${windowId}/scroll`,
 		fullRequest,
 	);
 

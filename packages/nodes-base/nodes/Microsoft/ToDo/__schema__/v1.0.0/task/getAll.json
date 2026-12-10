@@ -1,9 +1,6 @@
 {
     "type": "object",
     "properties": {
-        "@odata.etag": {
-            "type": "string"
-        },
         "body": {
             "type": "object",
             "properties": {
@@ -13,6 +10,12 @@
                 "contentType": {
                     "type": "string"
                 }
+            }
+        },
+        "categories": {
+            "type": "array",
+            "items": {
+                "type": "string"
             }
         },
         "completedDateTime": {
@@ -62,5 +65,5 @@
             "type": "string"
         }
     },
-    "version": 2
+    "version": 9
 }

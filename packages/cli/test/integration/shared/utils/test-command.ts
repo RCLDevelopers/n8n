@@ -1,42 +1,49 @@
-import type { Config } from '@oclif/core';
-import { mock } from 'jest-mock-extended';
-import type { Class } from 'n8n-core';
+import { testDb, mockInstance } from '@n8n/backend-test-utils';
+import { GlobalConfig } from '@n8n/config';
+import { CommandMetadata, type CommandClass } from '@n8n/decorators';
+import { Container } from '@n8n/di';
+import argvParser from 'yargs-parser';
 
-import type { BaseCommand } from '@/commands/base-command';
+import { KeyManagerService } from '@/encryption/key-manager.service';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { TelemetryEventRelay } from '@/events/relays/telemetry.event-relay';
-import { mockInstance } from '@test/mocking';
-
-import * as testDb from '../test-db';
 
 mockInstance(MessageEventBus);
 
-export const setupTestCommand = <T extends BaseCommand>(Command: Class<T>) => {
-	const config = mock<Config>();
-	config.runHook.mockResolvedValue({ successes: [], failures: [] });
-
+export const setupTestCommand = <T extends CommandClass>(Command: T) => {
 	// mock SIGINT/SIGTERM registration
-	process.once = jest.fn();
-	process.exit = jest.fn() as never;
+	process.once = vi.fn();
+	process.exit = vi.fn() as never;
 
 	beforeAll(async () => {
+		// `BaseCommand.init()` starts the PostHog client when diagnostics are on. Keep it off
+		// so a command test reads feature flags from `featureFlags.override` only.
+		Container.get(GlobalConfig).diagnostics.enabled = false;
 		await testDb.init();
+		// A command's base init wires the real key manager, which needs an active
+		// data-encryption key. Seed it here as production does at startup.
+		await Container.get(KeyManagerService).bootstrapGcmKey();
 	});
 
 	beforeEach(() => {
-		jest.clearAllMocks();
+		vi.clearAllMocks();
 		mockInstance(TelemetryEventRelay);
 	});
 
 	afterAll(async () => {
 		await testDb.terminate();
 
-		jest.restoreAllMocks();
+		vi.restoreAllMocks();
 	});
 
 	const run = async (argv: string[] = []) => {
-		const command = new Command(argv, config);
-		await command.init();
+		const command = new Command();
+		const rawFlags = argvParser(argv, { string: ['id'] });
+		const entry = Container.get(CommandMetadata)
+			.getEntries()
+			.find(([, e]) => e.class === Command)?.[1];
+		command.flags = entry?.flagsSchema ? entry.flagsSchema.parse(rawFlags) : rawFlags;
+		await command.init?.();
 		await command.run();
 		return command;
 	};

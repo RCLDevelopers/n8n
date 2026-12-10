@@ -1,27 +1,31 @@
+import { DeploymentKeyRepository } from '@n8n/db';
+import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { Flags } from '@oclif/core';
+import { BinaryDataConfig } from 'n8n-core';
 
 import { ActiveExecutions } from '@/active-executions';
-import config from '@/config';
-import { Publisher } from '@/scaling/pubsub/publisher.service';
-import { PubSubHandler } from '@/scaling/pubsub/pubsub-handler';
-import { Subscriber } from '@/scaling/pubsub/subscriber.service';
+import { DeprecationService } from '@/deprecation/deprecation.service';
+import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
+import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
+import { JwtService, Publisher, Subscriber } from '@n8n/backend-services';
 import { WebhookServer } from '@/webhooks/webhook-server';
 
 import { BaseCommand } from './base-command';
 
+@Command({
+	name: 'webhook',
+	description: 'Starts n8n webhook process. Intercepts only production URLs.',
+})
 export class Webhook extends BaseCommand {
-	static description = 'Starts n8n webhook process. Intercepts only production URLs.';
-
-	static examples = ['$ n8n webhook'];
-
-	static flags = {
-		help: Flags.help({ char: 'h' }),
-	};
-
 	protected server = Container.get(WebhookServer);
 
 	override needsCommunityPackages = true;
+
+	override needsExpressionEngine = true;
+
+	override seedsInstanceIdentity = true;
 
 	/**
 	 * Stops n8n in a graceful way.
@@ -43,7 +47,7 @@ export class Webhook extends BaseCommand {
 	}
 
 	async init() {
-		if (config.getEnv('executions.mode') !== 'queue') {
+		if (this.globalConfig.executions.mode !== 'queue') {
 			/**
 			 * It is technically possible to run without queues but
 			 * there are 2 known bugs when running in this mode:
@@ -66,9 +70,14 @@ export class Webhook extends BaseCommand {
 		this.logger.debug(`Host ID: ${this.instanceSettings.hostId}`);
 
 		await super.init();
+		Container.get(DeprecationService).warn();
+
+		await Container.get(JwtService).initialize(Container.get(DeploymentKeyRepository));
+		await Container.get(BinaryDataConfig).initialize(Container.get(DeploymentKeyRepository));
 
 		await this.initLicense();
 		this.logger.debug('License init complete');
+		await this.initCommunityPackages();
 		await this.initOrchestration();
 		this.logger.debug('Orchestration init complete');
 		await this.initBinaryDataService();
@@ -77,17 +86,33 @@ export class Webhook extends BaseCommand {
 		this.logger.debug('Data deduplication service init complete');
 		await this.initExternalHooks();
 		this.logger.debug('External hooks init complete');
-		await this.initExternalSecrets();
-		this.logger.debug('External secrets init complete');
 
-		await this.loadModules();
+		// Before initialize(), which runs crash recovery.
+		Container.get(LogStreamingEventRelay).init();
+		await Container.get(MessageEventBus).initialize({
+			webhookProcessorId: this.instanceSettings.hostId,
+		});
+
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
+
+		// Re-register pubsub event handlers after modules have been initialized
+		// As modules can add new event handlers we need to make sure they are registered
+		Container.get(PubSubRegistry).init();
+
+		await this.executionContextHookRegistry.init();
+		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
 	}
 
 	async run() {
-		const { ScalingService } = await import('@/scaling/scaling.service');
+		const { ScalingService } = await import('@/scaling/scaling.service.js');
 		await Container.get(ScalingService).setupQueue();
 		await this.server.start();
+		// After the server started, so the metrics collector is subscribed before the tasks are routed.
+		await this.initSystemTasks();
+		this.server.markAsReady();
 		this.logger.info('Webhook listener waiting for requests.');
+
+		Container.get(LoadNodesAndCredentials).releaseTypes();
 
 		// Make sure that the process does not close
 		await new Promise(() => {});
@@ -100,7 +125,9 @@ export class Webhook extends BaseCommand {
 	async initOrchestration() {
 		Container.get(Publisher);
 
-		Container.get(PubSubHandler).init();
-		await Container.get(Subscriber).subscribe('n8n.commands');
+		const subscriber = Container.get(Subscriber);
+
+		Container.get(PubSubRegistry).init();
+		await subscriber.subscribe(subscriber.getCommandChannel());
 	}
 }

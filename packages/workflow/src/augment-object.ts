@@ -12,11 +12,9 @@ function augment<T>(value: T): T {
 	if (value instanceof Date) return new Date(value.valueOf()) as T;
 	if (value instanceof Uint8Array) return value.slice() as T;
 
-	// eslint-disable-next-line @typescript-eslint/no-use-before-define
 	if (Array.isArray(value)) return augmentArray(value) as T;
 
-	// eslint-disable-next-line @typescript-eslint/no-use-before-define
-	return augmentObject(value) as T;
+	return augmentObject(value);
 }
 
 export function augmentArray<T>(data: T[]): T[] {
@@ -129,7 +127,7 @@ export function augmentObject<T extends object>(data: T): T {
 				return true;
 			}
 
-			newData[key] = newValue as IDataObject;
+			newData[key] = newValue;
 
 			if (deletedProperties.has(key)) {
 				deletedProperties.delete(key);

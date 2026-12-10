@@ -1,18 +1,17 @@
 import type { Embeddings } from '@langchain/core/embeddings';
-import type { MemoryVectorStore } from 'langchain/vectorstores/memory';
-import {
-	type INodeProperties,
-	type ILoadOptionsFunctions,
-	type INodeListSearchResult,
-	type IDataObject,
-	type NodeParameterValueType,
-	type IExecuteFunctions,
-	type ISupplyDataFunctions,
-	ApplicationError,
+import type { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
+import type {
+	INodeProperties,
+	ILoadOptionsFunctions,
+	INodeListSearchResult,
+	IDataObject,
+	NodeParameterValueType,
+	IExecuteFunctions,
+	ISupplyDataFunctions,
 } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
-import { createVectorStoreNode } from '../shared/createVectorStoreNode/createVectorStoreNode';
-import { MemoryVectorStoreManager } from '../shared/MemoryManager/MemoryVectorStoreManager';
+import { createVectorStoreNode, MemoryVectorStoreManager } from '@n8n/ai-utilities';
 
 const warningBanner: INodeProperties = {
 	displayName:
@@ -56,12 +55,26 @@ export class VectorStoreInMemory extends createVectorStoreNode<MemoryVectorStore
 	meta: {
 		displayName: 'Simple Vector Store',
 		name: 'vectorStoreInMemory',
-		description:
-			"Work with your data in a Simple Vector Store. Don't use this for production usage.",
-		icon: 'fa:database',
+		description: 'The easiest way to experiment with vector stores, without external setup.',
+		icon: 'node:simple-vector-store',
 		iconColor: 'black',
 		docsUrl:
 			'https://docs.n8n.io/integrations/builtin/cluster-nodes/root-nodes/n8n-nodes-langchain.vectorstoreinmemory/',
+		categories: ['AI'],
+		subcategories: {
+			AI: ['Vector Stores', 'Tools', 'Root Nodes'],
+			'Vector Stores': ['For Beginners'],
+			Tools: ['Other Tools'],
+		},
+		builderHint: {
+			relatedNodes: [
+				{
+					nodeType: '@n8n/n8n-nodes-langchain.retrieverVectorStore',
+					relationHint:
+						'Connect to enable retrieval-augmented generation (RAG) for AI Agent workflows',
+				},
+			],
+		},
 	},
 	sharedFields: [
 		{
@@ -150,7 +163,7 @@ export class VectorStoreInMemory extends createVectorStoreNode<MemoryVectorStore
 				payload: string | IDataObject | undefined,
 			): Promise<NodeParameterValueType> {
 				if (!payload || typeof payload === 'string') {
-					throw new ApplicationError('Invalid payload type');
+					throw new UserError('Invalid payload type');
 				}
 
 				const { name } = payload;
@@ -160,7 +173,7 @@ export class VectorStoreInMemory extends createVectorStoreNode<MemoryVectorStore
 					this.logger,
 				);
 
-				const memoryKey = !!name ? (name as string) : DEFAULT_MEMORY_KEY;
+				const memoryKey = name ? (name as string) : DEFAULT_MEMORY_KEY;
 				await vectorStoreSingleton.getVectorStore(memoryKey);
 
 				return memoryKey;
@@ -176,9 +189,19 @@ export class VectorStoreInMemory extends createVectorStoreNode<MemoryVectorStore
 
 		return await vectorStoreSingleton.getVectorStore(memoryKey);
 	},
+	async beforeInsert(context, embeddings, itemIndex) {
+		const clearStore = context.getNodeParameter('clearStore', itemIndex) as boolean;
+		if (!clearStore) return;
+
+		const memoryKey = getMemoryKey(context, itemIndex);
+		const vectorStoreInstance = MemoryVectorStoreManager.getInstance(embeddings, context.logger);
+		vectorStoreInstance.clearStore(memoryKey);
+	},
 	async populateVectorStore(context, embeddings, documents, itemIndex) {
 		const memoryKey = getMemoryKey(context, itemIndex);
-		const clearStore = context.getNodeParameter('clearStore', itemIndex) as boolean;
+		const clearStore =
+			context.getNode().typeVersion < 1.1 &&
+			context.getNodeParameter('clearStore', itemIndex) === true;
 		const vectorStoreInstance = MemoryVectorStoreManager.getInstance(embeddings, context.logger);
 
 		await vectorStoreInstance.addDocuments(memoryKey, documents, clearStore);

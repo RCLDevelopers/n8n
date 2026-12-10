@@ -28,7 +28,8 @@ export class Onfleet implements INodeType {
 		name: 'onfleet',
 		icon: 'file:Onfleet.svg',
 		group: ['input'],
-		version: 1,
+		version: [1, 1.1],
+		defaultVersion: 1.1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Consume Onfleet API',
 		defaults: {
@@ -164,7 +165,7 @@ export class Onfleet implements INodeType {
 		const operation = this.getNodeParameter('operation', 0);
 		const items = this.getInputData();
 
-		// eslint-disable-next-line @typescript-eslint/ban-types
+		// eslint-disable-next-line @typescript-eslint/no-restricted-types
 		const operations: { [key: string]: Function } = {
 			task: OnfleetMethods.executeTaskOperations,
 			destination: OnfleetMethods.executeDestinationOperations,
