@@ -1,3 +1,5 @@
+import type { EventService } from '@n8n/backend-services';
+import { getModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type {
 	AgentDbMessage,
 	Agent as RuntimeAgent,
@@ -26,6 +28,7 @@ import { EXECUTION_METADATA_KEY } from '../types/agent-queued-message';
 import type { AgentExecutionStreamChunk } from '../types/agent-steering';
 import type { AgentTurnFinalizeOutcome } from '../types/agent-turn-outcome';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+import type { AgentChatSurface } from '../utils/agent-thread-access';
 
 it('ends a preview turn stopped during preparation without recording an error', async () => {
 	const executions = mock<AgentExecutionService>();
@@ -42,6 +45,7 @@ it('ends a preview turn stopped during preparation without recording an error', 
 		mock<AgentToolApprovalService>(),
 		mock<AgentKnowledgeUsageTracker>(),
 		mock<AgentSandboxFilesService>(),
+		mock<EventService>(),
 	);
 	const controller = new AbortController();
 	const turn: AgentTurnRequest = {
@@ -115,6 +119,7 @@ describe('onBeforeFinalize', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			sandboxFiles,
+			mock<EventService>(),
 		);
 		const agentInstance = mock<RuntimeAgent>();
 		agentInstance.getWorkspace.mockReturnValue(options.workspace);
@@ -472,6 +477,7 @@ describe('onThreadTitle', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		);
 		const agentInstance = mock<RuntimeAgent>();
 		agentInstance.stream.mockImplementation(async (_input, options) => {
@@ -560,6 +566,7 @@ describe('onSideCallUsage', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		);
 		const emptyStream = () =>
 			new ReadableStream<StreamChunk>({
@@ -681,6 +688,7 @@ describe('admitted start turns', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		);
 		const agentInstance = mock<RuntimeAgent>();
 		agentInstance.stream.mockResolvedValue({
@@ -758,6 +766,7 @@ describe('host instructions at the completing boundary', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		);
 		let handler: ExecutionOptions['onInputBoundary'];
 		const agentInstance = mock<RuntimeAgent>();
@@ -903,6 +912,8 @@ describe('run identity', () => {
 	async function runTurn(
 		turn: { type: 'start' | 'resume'; options: Record<string, unknown> },
 		config: { agentAccount?: Principal; ctx?: OperationContext },
+		recordingExtra: Record<string, unknown> = {},
+		eventService = mock<EventService>(),
 	) {
 		const executions = mock<AgentExecutionService>();
 		executions.finalizeExecution.mockResolvedValue('exec-1');
@@ -916,11 +927,17 @@ describe('run identity', () => {
 			mock<AgentToolApprovalService>(),
 			mock<AgentKnowledgeUsageTracker>(),
 			mock<AgentSandboxFilesService>(),
+			eventService,
 		);
 		const agentInstance = mock<RuntimeAgent>();
 		agentInstance.stream.mockResolvedValue({ stream: finishedStream(), runId: 'sdk-run' } as never);
 		agentInstance.resume.mockResolvedValue({ stream: finishedStream(), runId: 'run-1' } as never);
-		const recording = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
+		const recording = {
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			...recordingExtra,
+		};
 		const request = {
 			...turn,
 			input: 'hello',
@@ -973,11 +990,172 @@ describe('run identity', () => {
 		});
 	});
 
+	it('audits the start of a published run as the agent account', async () => {
+		const eventService = mock<EventService>();
+
+		await runTurn(
+			{ type: 'start', options: {} },
+			{ agentAccount, ctx: { requester } },
+			{ source: 'slack' },
+			eventService,
+		);
+
+		expect(eventService.emit).toHaveBeenCalledTimes(1);
+		expect(eventService.emit).toHaveBeenCalledWith('agent-run-started', {
+			serviceAccountId: 'agent-account-1',
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			runId: 'sdk-run',
+			executionId: 'exec-1',
+			source: 'slack',
+			requesterId: 'user-1',
+		});
+	});
+
+	it('audits a task run with its task and no person who asked', async () => {
+		const eventService = mock<EventService>();
+
+		await runTurn(
+			{ type: 'start', options: {} },
+			{ agentAccount },
+			{ source: 'task', taskId: 'task-1' },
+			eventService,
+		);
+
+		const [, payload] = eventService.emit.mock.calls[0];
+		expect(payload).toMatchObject({ source: 'task', taskId: 'task-1' });
+		expect(payload).not.toHaveProperty('requesterId');
+	});
+
+	it('does not audit a resumed turn again', async () => {
+		const eventService = mock<EventService>();
+
+		await runTurn(
+			{ type: 'resume', options: { runId: 'run-1', toolCallId: 'call-1' } },
+			{ agentAccount },
+			{},
+			eventService,
+		);
+
+		expect(eventService.emit).not.toHaveBeenCalled();
+	});
+
+	it('does not audit a turn without an agent account', async () => {
+		const eventService = mock<EventService>();
+
+		await runTurn({ type: 'start', options: {} }, { ctx: { requester } }, {}, eventService);
+
+		expect(eventService.emit).not.toHaveBeenCalled();
+	});
+
 	it('leaves the ctx of a turn without an agent account unchanged', async () => {
 		const ctx = { requester };
 
 		const options = await runTurn({ type: 'start', options: {} }, { ctx });
 
 		expect(options.hostContext).toBe(ctx);
+	});
+});
+
+describe('model usage call scope', () => {
+	/** Runs one turn to its end and returns the model call context its model saw. */
+	async function modelCallContextOfTurn(
+		chatSurface?: AgentChatSurface,
+		modelCallContext?: { workflowId: string; executionId: string },
+	) {
+		const executions = mock<AgentExecutionService>();
+		executions.finalizeExecution.mockResolvedValue('exec-1');
+		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
+		// A chat turn runs under the turn lock of its thread.
+		const chatExecutions = mock<AgentChatExecutionService>();
+		chatExecutions.withTurnLock.mockImplementation(
+			async (_threadId, action) => await action(new AbortController().signal),
+		);
+		const service = new AgentTurnExecutionService(
+			mock<Logger>(),
+			executions,
+			chatExecutions,
+			mock<AgentMessageQueueService>(),
+			mock<AgentMessageSteeringService>(),
+			mock<AgentToolApprovalService>(),
+			mock<AgentKnowledgeUsageTracker>(),
+			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
+		);
+		let callContext: ModelCallContext | undefined;
+		const agentInstance = mock<RuntimeAgent>();
+		agentInstance.stream.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return {
+				stream: new ReadableStream<StreamChunk>({
+					start(controller) {
+						controller.enqueue({ type: 'finish', finishReason: 'stop' });
+						controller.close();
+					},
+				}),
+			} as never;
+		});
+		const context = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
+		const turn = {
+			type: 'start',
+			input: 'hello',
+			options: { abortSignal: new AbortController().signal },
+			recording: {
+				...context,
+				telemetry: { userId: 'user-1' },
+				access: { accessScope: 'user', ownerId: 'user-1' },
+			},
+		} as unknown as AgentTurnRequest;
+
+		for await (const _chunk of service.execute({
+			admittedExecution: { executionId: 'exec-1', startedAt: new Date(), inputMessageIds: [] },
+			agentInstance,
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			context,
+			...(chatSurface ? { chatSurface } : {}),
+			...(modelCallContext ? { modelCallContext } : {}),
+			prepare: async () => turn,
+		})) {
+			// Read the stream to the end.
+		}
+		return callContext;
+	}
+
+	it('runs the turn in a scope with the agent, thread, project, execution and user', async () => {
+		expect(await modelCallContextOfTurn()).toEqual({
+			callerType: 'agent',
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			executionId: 'exec-1',
+			userId: 'user-1',
+		});
+	});
+
+	it('records a turn of the system chat as an Assistant call of its system agent', async () => {
+		expect(await modelCallContextOfTurn('system')).toEqual({
+			callerType: 'instance-ai',
+			credential: { managedBy: 'assistant' },
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			executionId: 'exec-1',
+			userId: 'user-1',
+		});
+	});
+
+	it('records the workflow execution that the host gives for the turn', async () => {
+		expect(
+			await modelCallContextOfTurn('system', {
+				workflowId: 'workflow-1',
+				executionId: 'workflow-execution-1',
+			}),
+		).toMatchObject({
+			callerType: 'instance-ai',
+			agentId: 'agent-1',
+			workflowId: 'workflow-1',
+			executionId: 'workflow-execution-1',
+		});
 	});
 });
